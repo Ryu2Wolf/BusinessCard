@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pokémon AR Business Card</title>
+    <meta name="description" content="Point your camera at a Pokeball to see Pikachu in AR! A business card AR experience built with 8th Wall + A-Frame." />
+
+    <!-- =============================================
+         8th Wall Engine (image tracking = "slam" chunk)
+         Copied from the image-targets example:
+         external/xr/xr.js
+    ============================================= -->
+    <script async src="./external/xr/xr.js" data-preload-chunks="slam"></script>
+
+    <!-- 8-Frame: patched A-Frame for 8th Wall compatibility -->
+    <!-- File: external/scripts/8frame-1.5.0.min.js -->
+    <script src="./external/scripts/8frame-1.5.0.min.js"></script>
+
+    <!-- xrextras: named image target components, loading screen, etc. -->
+    <!-- Folder: external/xrextras/ (entry point is xrextras.js inside) -->
+    <script src="./external/xrextras/xrextras.js"></script>
+
+    <style>
+      /* ---- Global Reset ---- */
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+
+      /* ---- Loading Overlay ---- */
+      #loading-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(ellipse at center, #1a0533 0%, #0a0012 100%);
+        color: #fff;
+        font-family: 'Segoe UI', sans-serif;
+        transition: opacity 0.6s ease;
+      }
+      #loading-overlay.hidden { opacity: 0; pointer-events: none; }
+
+      #loading-overlay img {
+        width: 100px;
+        margin-bottom: 20px;
+        animation: spin 2s linear infinite;
+      }
+      #loading-overlay h1 {
+        font-size: 1.5rem;
+        font-weight: 700;
+        margin-bottom: 8px;
+        background: linear-gradient(90deg, #FFD700, #FF6B6B);
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+      #loading-overlay p {
+        font-size: 0.9rem;
+        color: #aaa;
+        text-align: center;
+        padding: 0 24px;
+      }
+
+      @keyframes spin {
+        0%   { transform: rotate(0deg) scale(1); }
+        50%  { transform: rotate(180deg) scale(1.1); }
+        100% { transform: rotate(360deg) scale(1); }
+      }
+
+      /* ---- UI Hint Overlay ---- */
+      #hint-overlay {
+        position: fixed;
+        bottom: 40px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 100;
+        background: rgba(0,0,0,0.65);
+        backdrop-filter: blur(8px);
+        border: 1px solid rgba(255,255,255,0.15);
+        border-radius: 50px;
+        padding: 10px 24px;
+        color: #fff;
+        font-family: 'Segoe UI', sans-serif;
+        font-size: 0.85rem;
+        letter-spacing: 0.3px;
+        pointer-events: none;
+        transition: opacity 0.5s ease;
+      }
+      #hint-overlay.hidden { opacity: 0; }
+    </style>
+  </head>
+  <body>
+
+    <!-- Loading Screen -->
+    <div id="loading-overlay">
+      <!-- Simple SVG Pokeball spinner -->
+      <svg id="pokeball-spinner" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"
+           width="100" height="100" style="animation: spin 2s linear infinite;">
+        <circle cx="50" cy="50" r="48" fill="#ee1515" stroke="#222" stroke-width="3"/>
+        <rect x="2" y="46" width="96" height="8" fill="#222"/>
+        <circle cx="50" cy="50" r="12" fill="#fff" stroke="#222" stroke-width="3"/>
+        <circle cx="50" cy="50" r="6" fill="#fff" stroke="#555" stroke-width="2"/>
+        <path d="M 2 46 A 48 48 0 0 1 98 46 Z" fill="#fff" stroke="#222" stroke-width="3"/>
+      </svg>
+      <h1>Pokémon AR</h1>
+      <p>Point your camera at the back of a Pokémon Card!</p>
+    </div>
+
+    <!-- Hint Bar -->
+    <div id="hint-overlay">📸 Double-tap to swap, 1-finger tilt, 2-finger rotate/scale!</div>
+
+    <!-- =============================================
+         A-Frame Scene
+         xrconfig   — configures 8th Wall engine
+         xrweb      — enables world tracking + image targets
+    ============================================= -->
+    <a-scene
+      id="ar-scene"
+      xrconfig
+      xrweb="disableWorldTracking: true"
+      xrextras-gesture-detector
+      renderer="colorManagement: true; physicallyCorrectLights: true"
+      embedded
+      vr-mode-ui="enabled: false"
+    >
+
+      <!-- ---- Assets ---- -->
+      <a-assets>
+        <a-asset-item id="pikachu-model" src="./models/Pikachu.glb"></a-asset-item>
+        <a-asset-item id="charmander-model" src="./models/Charmander.glb"></a-asset-item>
+        <a-asset-item id="squirtle-model" src="./models/Squirtle.glb"></a-asset-item>
+        <a-asset-item id="bulbasaur-model" src="./models/Bulbasaur.glb"></a-asset-item>
+      </a-assets>
+
+      <!-- ---- Camera ---- -->
+      <a-camera
+        id="ar-camera"
+        position="0 0 0"
+        look-controls="enabled: false"
+        wasd-controls="enabled: false"
+      ></a-camera>
+
+      <!-- ====================================================
+           IMAGE TARGET: "pokemon-card"
+           The name "pokemon-card" must match the name you set when
+           you generate the image target file with:
+             npx @8thwall/image-target-cli@latest
+           The generated JSON data is loaded in the script below.
+      ==================================================== -->
+      <xrextras-named-image-target name="pokemon-card">
+
+        <!-- Pokemon Wrapper for gestures (scaling and rotating) -->
+        <a-entity
+          id="pokemon-wrapper"
+          xrextras-pinch-scale="min: 0.1; max: 5.0"
+          xrextras-two-finger-rotate
+        >
+          <!-- The 3D model (swapped via JS) -->
+          <a-entity
+            id="pokemon-entity"
+            gltf-model="#pikachu-model"
+            scale="0.15 0.15 0.15"
+            position="0 0.12 0"
+            rotation="0 0 0"
+            animation="property: rotation; to: 0 360 0; loop: true; dur: 6000; easing: linear"
+          ></a-entity>
+        </a-entity>
+
+        <!-- Soft glow ring beneath Pikachu -->
+        <a-ring
+          color="#FFD700"
+          radius-inner="0.06"
+          radius-outer="0.12"
+          rotation="-90 0 0"
+          position="0 0.005 0"
+          opacity="0.55"
+          animation="property: rotation; from: -90 0 0; to: -90 360 0; loop: true; dur: 4000; easing: linear"
+        ></a-ring>
+
+      </xrextras-named-image-target>
+
+    </a-scene>
+
+    <script>
+      // ============================================================
+      // Register the Pokémon Card image target data with the 8th Wall engine.
+      // This MUST happen before XR8 starts (inside the 'xrloaded' event
+      // or synchronously if XR8 is already loaded).
+      //
+      // The JSON file was generated by:
+      //   npx @8thwall/image-target-cli@latest
+      // ============================================================
+      const pokemonCardTargetData = {
+        "imagePath": "image-targets/pokemon-card_luminance.png",
+        "metadata": null,
+        "name": "pokemon-card",
+        "type": "PLANAR",
+        "properties": {
+          "left": 0,
+          "top": 28,
+          "width": 1024,
+          "height": 1365,
+          "isRotated": false,
+          "originalWidth": 1024,
+          "originalHeight": 1420
+        },
+        "resources": {
+          "originalImage": "pokemon-card_original.png",
+          "croppedImage": "pokemon-card_cropped.png",
+          "thumbnailImage": "pokemon-card_thumbnail.png",
+          "luminanceImage": "pokemon-card_luminance.png"
+        }
+      }
+
+      const onxrloaded = () => {
+        // Configure image targets BEFORE calling XR8.run()
+        XR8.XrController.configure({
+          imageTargetData: [pokemonCardTargetData],
+        })
+
+        // Hide loading overlay once camera is ready
+        const overlay = document.getElementById('loading-overlay')
+        if (overlay) {
+          overlay.classList.add('hidden')
+          setTimeout(() => overlay.remove(), 700)
+        }
+      }
+
+      // XR8 may already be loaded or may fire later
+      window.XR8 ? onxrloaded() : window.addEventListener('xrloaded', onxrloaded)
+
+      // Hint text stays visible so users know what to do!
+      const hint = document.getElementById('hint-overlay')
+
+      // ---- Custom Gestures: Swipe to Swap & Drag to Pitch ----
+      // Using direct file paths and defining specific scale/positions
+      // so each model sits perfectly on the ring!
+      const models = [
+        { src: './models/Pikachu.glb',    scale: '0.15 0.15 0.15', position: '0 0.12 0' },
+        { src: './models/Charmander.glb', scale: '0.2 0.2 0.2', position: '0 0.07 0' },
+        { src: './models/Squirtle.glb',   scale: '0.4 0.4 0.4', position: '0 0.085 0' },
+        { src: './models/Bulbasaur.glb',  scale: '0.15 0.15 0.15', position: '0.02 0.04 0.05' }
+      ]
+      let currentModelIndex = 0
+      const pokemonEntity = document.getElementById('pokemon-entity')
+      const pokemonWrapper = document.getElementById('pokemon-wrapper')
+      
+      let touchStartX = 0
+      let touchStartY = 0
+      let isDragging = false
+      let lastTapTime = 0
+
+      window.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+          touchStartX = e.touches[0].clientX
+          touchStartY = e.touches[0].clientY
+          isDragging = true
+
+          // ---- Double Tap Detection ----
+          const now = new Date().getTime()
+          const timeSinceLastTap = now - lastTapTime
+          if (timeSinceLastTap < 300 && timeSinceLastTap > 0) {
+            // It's a double tap! Swap model
+            currentModelIndex = (currentModelIndex + 1) % models.length
+            const newModel = models[currentModelIndex]
+            
+            pokemonEntity.setAttribute('gltf-model', newModel.src)
+            pokemonEntity.setAttribute('scale', newModel.scale)
+            pokemonEntity.setAttribute('position', newModel.position)
+            // reset to avoid triple taps
+            lastTapTime = 0
+          } else {
+            lastTapTime = now
+          }
+        } else {
+          isDragging = false
+        }
+      })
+
+      window.addEventListener('touchmove', (e) => {
+        if (!isDragging || e.touches.length !== 1) return
+        
+        const currentY = e.touches[0].clientY
+        const deltaY = currentY - touchStartY
+
+        // If dragged vertically, adjust the X rotation (pitch)
+        if (Math.abs(deltaY) > 3) {
+           const currentRotation = pokemonWrapper.getAttribute('rotation') || {x: 0, y: 0, z: 0}
+           currentRotation.x += deltaY * 0.4 // sensitivity multiplier
+           pokemonWrapper.setAttribute('rotation', currentRotation)
+           touchStartY = currentY
+        }
+      })
+
+      window.addEventListener('touchend', (e) => {
+        isDragging = false
+      })
+    </script>
+
+  </body>
+</html>

@@ -1,0 +1,23 @@
+{
+  "imagePath": "image-targets/pokemon-card_luminance.png",
+  "metadata": null,
+  "name": "pokemon-card",
+  "type": "PLANAR",
+  "properties": {
+    "left": 0,
+    "top": 28,
+    "width": 1024,
+    "height": 1365,
+    "isRotated": false,
+    "originalWidth": 1024,
+    "originalHeight": 1420
+  },
+  "resources": {
+    "originalImage": "pokemon-card_original.png",
+    "croppedImage": "pokemon-card_cropped.png",
+    "thumbnailImage": "pokemon-card_thumbnail.png",
+    "luminanceImage": "pokemon-card_luminance.png"
+  },
+  "created": 1779164770215,
+  "updated": 1779164770215
+}
